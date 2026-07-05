@@ -2,11 +2,11 @@
 
 client_id = "dc5357a18fadbed6d0cb24c970a58a42"
 name = "Big Help"
-application_url = "http://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io"
+application_url = "https://gk4kk00w484gggkss480c0ks.154.38.169.116.sslip.io"
 embedded = true
 
 [build]
-automatically_update_urls_on_dev = true
+automatically_update_urls_on_dev = false
 
 [webhooks]
 api_version = "2026-10"
@@ -17,5 +17,5 @@ scopes = "read_orders,write_orders"
 
 [auth]
 redirect_urls = [
-  "http://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io/auth/callback"
+  "https://gk4kk00w484gggkss480c0ks.154.38.169.116.sslip.io/auth/callback"
 ]
