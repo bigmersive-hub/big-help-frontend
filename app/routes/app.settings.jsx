@@ -123,7 +123,7 @@ export default function Settings() {
     >
       <BlockStack gap="500">
         {initial.error && (
-          <Banner status="critical" title="Could not load settings">
+          <Banner tone="critical" title="Could not load settings">
             <p>{initial.error}</p>
           </Banner>
         )}

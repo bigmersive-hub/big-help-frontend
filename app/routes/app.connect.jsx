@@ -146,7 +146,7 @@ export default function Connect() {
   return (
     <Page title="Connect WhatsApp">
       <BlockStack gap="500">
-        <Banner status="warning" title="Important: Read before connecting">
+        <Banner tone="warning" title="Important: Read before connecting">
           <BlockStack gap="300">
             <Text as="p">
               Connecting via device link uses an unofficial WhatsApp method.
@@ -192,7 +192,7 @@ export default function Connect() {
 
         {step === 3 && (
           <BlockStack gap="400">
-            <Banner status="success" title="WhatsApp connected successfully!" />
+            <Banner tone="success" title="WhatsApp connected successfully!" />
             <Card>
               <BlockStack gap="400">
                 <Text as="p">

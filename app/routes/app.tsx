@@ -67,8 +67,9 @@ export default function App() {
     <AppProvider isEmbeddedApp apiKey={apiKey}>
       <NavMenu>
         <Link to="/app" rel="home">
-          Dashboard
+          Home
         </Link>
+        <Link to="/app/dashboard">Dashboard</Link>
         <Link to="/app/connect">Connect WhatsApp</Link>
         <Link to="/app/settings">Settings</Link>
       </NavMenu>
