@@ -1,18 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLoaderData, useFetcher } from "@remix-run/react";
 import {
   Page,
-  Layout,
-  LegacyCard,
-  InlineGrid,
+  Card,
   Text,
-  Banner,
-  DataTable,
   Badge,
-  Spinner,
-  EmptyState,
+  Banner,
+  Button,
+  Link,
+  Icon,
+  Checkbox,
   BlockStack,
+  InlineStack,
 } from "@shopify/polaris";
+import {
+  ChatIcon,
+  DeliveryIcon,
+  CartAbandonedIcon,
+  MegaphoneIcon,
+  NotificationIcon,
+} from "@shopify/polaris-icons";
+import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 
 const BACKEND_URL = "http://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io";
@@ -28,207 +36,263 @@ async function fetchWithTimeout(url, options = {}) {
   }
 }
 
+function describeError(err) {
+  return err?.name === "AbortError" ? "Backend did not respond in time" : err.message;
+}
+
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
 
+  const [statusResult, settingsResult] = await Promise.allSettled([
+    fetchWithTimeout(`${BACKEND_URL}/api/whatsapp/status?shop=${encodeURIComponent(shop)}`),
+    fetchWithTimeout(`${BACKEND_URL}/api/settings?shop=${encodeURIComponent(shop)}`),
+  ]);
+
+  let whatsappStatus = null;
+  let whatsappError = null;
+  if (statusResult.status === "fulfilled" && statusResult.value.ok) {
+    whatsappStatus = await statusResult.value.json();
+  } else {
+    whatsappError =
+      statusResult.status === "rejected"
+        ? describeError(statusResult.reason)
+        : `Backend returned ${statusResult.value.status}`;
+  }
+
+  let settings = null;
+  let settingsError = null;
+  if (settingsResult.status === "fulfilled" && settingsResult.value.ok) {
+    settings = await settingsResult.value.json();
+  } else {
+    settingsError =
+      settingsResult.status === "rejected"
+        ? describeError(settingsResult.reason)
+        : `Backend returned ${settingsResult.value.status}`;
+  }
+
+  return { shop, whatsappStatus, whatsappError, settings, settingsError };
+};
+
+export const action = async ({ request }) => {
+  const { session } = await authenticate.admin(request);
+  const shop = session.shop;
+  const formData = await request.formData();
+  const automation = formData.get("automation");
+  const enabled = formData.get("enabled") === "true";
+
   try {
     const res = await fetchWithTimeout(
-      `${BACKEND_URL}/api/dashboard?shop=${encodeURIComponent(shop)}`,
+      `${BACKEND_URL}/api/automations/toggle?shop=${encodeURIComponent(shop)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ automation, enabled }),
+      },
     );
     if (!res.ok) {
-      throw new Error(`Backend returned ${res.status}`);
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, error: body.error || "Failed to save setting" };
     }
-    const data = await res.json();
-    return { shop, data, error: null };
+    return { ok: true, error: null };
   } catch (err) {
-    const message =
-      err.name === "AbortError"
-        ? "Backend did not respond in time"
-        : err.message;
-    return { shop, data: null, error: message };
+    return { ok: false, error: describeError(err) };
   }
 };
 
-const STATUS_BADGE = {
-  confirmed: { tone: "success", label: "Confirmed" },
-  cancelled: { tone: "critical", label: "Cancelled" },
-  pending: { tone: "attention", label: "Pending" },
-  no_response: { tone: "warning", label: "No Response" },
-};
-
-function formatTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return date.toLocaleString();
-}
-
-export default function Dashboard() {
-  const initial = useLoaderData();
+function AutomationToggleRow({ automationKey, icon, name, description, enabled, onToggled, settingsUrl }) {
   const fetcher = useFetcher();
-  const [dashboard, setDashboard] = useState(initial);
+  const shopify = useAppBridge();
+  const previousEnabled = useRef(enabled);
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      fetcher.load("/app");
-    }, 30000);
-    return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const handleChange = (checked) => {
+    previousEnabled.current = enabled;
+    onToggled(automationKey, checked);
+    fetcher.submit(
+      { automation: automationKey, enabled: String(checked) },
+      { method: "POST" },
+    );
+  };
 
   useEffect(() => {
     if (!fetcher.data) return;
-
-    try {
-      const next = fetcher.data;
-      const isValidShape =
-        next &&
-        typeof next === "object" &&
-        ("error" in next || "data" in next);
-
-      if (!isValidShape) {
-        console.error("Dashboard auto-refresh error: unexpected response shape", next);
-        return;
-      }
-
-      setDashboard(next);
-    } catch (err) {
-      console.error("Dashboard auto-refresh error:", err);
-      // Don't update state on error - keep showing last good data
+    if (fetcher.data.ok) {
+      shopify.toast.show("Setting saved");
+    } else {
+      onToggled(automationKey, previousEnabled.current);
+      shopify.toast.show(fetcher.data.error || "Failed to save setting", { isError: true });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data]);
 
-  const isRefreshing = fetcher.state === "loading";
-
-  if (!dashboard) {
-    return (
-      <Page title="Big Help Dashboard">
-        <BlockStack inlineAlign="center">
-          <Spinner accessibilityLabel="Loading dashboard" size="large" />
-        </BlockStack>
-      </Page>
-    );
-  }
-
-  if (dashboard.error) {
-    return (
-      <Page title="Big Help Dashboard">
-        <Banner status="critical" title="Could not load dashboard">
-          <p>{dashboard.error}</p>
-        </Banner>
-      </Page>
-    );
-  }
-
-  const data = dashboard.data || {};
-  const todayStats = data.todayStats || {};
-  const confirmations = Array.isArray(data.recentConfirmations)
-    ? data.recentConfirmations
-    : [];
-  const whatsappConnected = data.whatsappStatus?.connected ?? false;
-
-  const rows = confirmations.map((c) => {
-    const badge = STATUS_BADGE[c?.final_status] || STATUS_BADGE.pending;
-    return [
-      c?.order_name || c?.order_id || "-",
-      c?.customer_name || "-",
-      c?.customer_phone || "-",
-      <Badge tone={badge.tone} key={c?.id ?? Math.random()}>
-        {badge.label}
-      </Badge>,
-      formatTime(c?.wa_sent_at || c?.created_at),
-    ];
-  });
+  const isSaving = fetcher.state !== "idle";
 
   return (
-    <Page title="Big Help Dashboard">
+    <Card>
+      <InlineStack align="space-between" blockAlign="center" gap="400">
+        <InlineStack gap="300" blockAlign="center">
+          <Icon source={icon} tone="base" />
+          <BlockStack gap="050">
+            <InlineStack gap="200" blockAlign="center">
+              <Text as="span" fontWeight="bold">
+                {name}
+              </Text>
+              <Badge tone={enabled ? "success" : undefined}>{enabled ? "On" : "Off"}</Badge>
+            </InlineStack>
+            <Text as="p" tone="subdued">
+              {description}
+            </Text>
+          </BlockStack>
+        </InlineStack>
+        <InlineStack gap="300" blockAlign="center">
+          <Checkbox
+            label={`Toggle ${name}`}
+            labelHidden
+            checked={enabled}
+            disabled={isSaving}
+            onChange={handleChange}
+          />
+          <Button url={settingsUrl}>Settings</Button>
+        </InlineStack>
+      </InlineStack>
+    </Card>
+  );
+}
+
+export default function Home() {
+  const initial = useLoaderData();
+
+  const [toggles, setToggles] = useState({
+    shipping: Boolean(initial.settings?.shipping_notification_enabled),
+    abandoned_cart: Boolean(initial.settings?.abandoned_cart_enabled),
+    offers: Boolean(initial.settings?.offers_enabled),
+  });
+
+  const handleToggled = (key, value) => {
+    setToggles((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const whatsappConnected = initial.whatsappStatus?.connected ?? false;
+  const whatsappPhone = initial.whatsappStatus?.phone;
+
+  return (
+    <Page title="Big Help">
       <BlockStack gap="500">
-        {!whatsappConnected && (
+        {whatsappConnected ? (
+          <Card>
+            <InlineStack align="space-between" blockAlign="center">
+              <InlineStack gap="300" blockAlign="center">
+                <Badge tone="success">Connected</Badge>
+                {whatsappPhone && <Text as="span">{whatsappPhone}</Text>}
+              </InlineStack>
+              <Link url="/app/connect">Manage Connection</Link>
+            </InlineStack>
+          </Card>
+        ) : (
           <Banner
-            status="warning"
+            tone="warning"
             title="WhatsApp not connected"
             action={{ content: "Connect WhatsApp", url: "/app/connect" }}
           >
-            <p>
-              Connect your WhatsApp number to start sending order
-              confirmations.
-            </p>
+            <p>Connect your WhatsApp number to start using automations.</p>
           </Banner>
         )}
 
-        {isRefreshing && (
-          <InlineGrid columns={1}>
-            <Spinner accessibilityLabel="Refreshing dashboard" size="small" />
-          </InlineGrid>
+        {initial.settingsError && (
+          <Banner tone="critical" title="Could not load automation settings">
+            <p>{initial.settingsError}</p>
+          </Banner>
         )}
 
-        <Layout>
-          <Layout.Section>
-            <InlineGrid columns={4} gap="400">
-              <LegacyCard sectioned>
-                <Text as="h3" variant="headingSm">
-                  Today's Orders
-                </Text>
-                <Text as="p" variant="heading2xl">
-                  {todayStats.total || 0}
-                </Text>
-              </LegacyCard>
-              <LegacyCard sectioned>
-                <Text as="h3" variant="headingSm">
-                  Confirmed
-                </Text>
-                <Text as="p" variant="heading2xl" tone="success">
-                  {todayStats.confirmed || 0}
-                </Text>
-              </LegacyCard>
-              <LegacyCard sectioned>
-                <Text as="h3" variant="headingSm">
-                  Cancelled
-                </Text>
-                <Text as="p" variant="heading2xl" tone="critical">
-                  {todayStats.cancelled || 0}
-                </Text>
-              </LegacyCard>
-              <LegacyCard sectioned>
-                <Text as="h3" variant="headingSm">
-                  Pending
-                </Text>
-                <Text as="p" variant="heading2xl" tone="caution">
-                  {todayStats.pending || 0}
-                </Text>
-              </LegacyCard>
-            </InlineGrid>
-          </Layout.Section>
+        <BlockStack gap="300">
+          <Text as="h2" variant="headingMd">
+            WhatsApp Automations
+          </Text>
 
-          <Layout.Section>
-            <LegacyCard>
-              {rows.length === 0 ? (
-                <EmptyState
-                  heading="No orders yet"
-                  image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
-                >
-                  <p>
-                    Once customers place COD orders, confirmations will show
-                    up here.
-                  </p>
-                </EmptyState>
-              ) : (
-                <DataTable
-                  columnContentTypes={[
-                    "text",
-                    "text",
-                    "text",
-                    "text",
-                    "text",
-                  ]}
-                  headings={["Order", "Customer", "Phone", "Status", "Time"]}
-                  rows={rows}
-                />
-              )}
-            </LegacyCard>
-          </Layout.Section>
-        </Layout>
+          <Card>
+            <InlineStack align="space-between" blockAlign="center" gap="400">
+              <InlineStack gap="300" blockAlign="center">
+                <Icon source={ChatIcon} tone="base" />
+                <BlockStack gap="050">
+                  <InlineStack gap="200" blockAlign="center">
+                    <Text as="span" fontWeight="bold">
+                      Order Confirmation
+                    </Text>
+                    <Badge tone="success">On</Badge>
+                  </InlineStack>
+                  <Text as="p" tone="subdued">
+                    Send WhatsApp polls to confirm COD orders automatically
+                  </Text>
+                </BlockStack>
+              </InlineStack>
+              <Button url="/app/settings/confirmation">Settings</Button>
+            </InlineStack>
+          </Card>
+
+          <AutomationToggleRow
+            automationKey="shipping"
+            icon={DeliveryIcon}
+            name="Order Fulfillment"
+            description="Notify customers via WhatsApp when their order ships, with courier tracking"
+            enabled={toggles.shipping}
+            onToggled={handleToggled}
+            settingsUrl="/app/settings/fulfillment"
+          />
+
+          <AutomationToggleRow
+            automationKey="abandoned_cart"
+            icon={CartAbandonedIcon}
+            name="Abandoned Checkout"
+            description="Recover lost sales by reminding customers who abandoned their cart"
+            enabled={toggles.abandoned_cart}
+            onToggled={handleToggled}
+            settingsUrl="/app/settings/abandoned-cart"
+          />
+
+          <AutomationToggleRow
+            automationKey="offers"
+            icon={MegaphoneIcon}
+            name="Bulk Broadcast"
+            description="Send promotional offers to opted-in customers via WhatsApp"
+            enabled={toggles.offers}
+            onToggled={handleToggled}
+            settingsUrl="/app/settings/broadcast"
+          />
+
+          <Card>
+            <InlineStack align="space-between" blockAlign="center" gap="400">
+              <InlineStack gap="300" blockAlign="center">
+                <Icon source={NotificationIcon} tone="base" />
+                <BlockStack gap="050">
+                  <InlineStack gap="200" blockAlign="center">
+                    <Text as="span" fontWeight="bold">
+                      Back in Stock Alerts
+                    </Text>
+                    <Badge tone="attention">Coming Soon</Badge>
+                  </InlineStack>
+                  <Text as="p" tone="subdued">
+                    Notify customers via WhatsApp when products are back in stock
+                  </Text>
+                </BlockStack>
+              </InlineStack>
+              <InlineStack gap="300" blockAlign="center">
+                <Checkbox label="Toggle Back in Stock Alerts" labelHidden checked={false} disabled onChange={() => {}} />
+                <Button disabled>Settings</Button>
+              </InlineStack>
+            </InlineStack>
+          </Card>
+        </BlockStack>
+
+        <BlockStack gap="300">
+          <Text as="h2" variant="headingMd">
+            Quick Links
+          </Text>
+          <InlineStack gap="300">
+            <Button url="/app/dashboard">View Dashboard</Button>
+            <Button url="/app/analytics">Analytics</Button>
+            <Button url="/app/plans">Plans &amp; Usage</Button>
+          </InlineStack>
+        </BlockStack>
       </BlockStack>
     </Page>
   );
