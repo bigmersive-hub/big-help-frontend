@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLoaderData, useFetcher } from "@remix-run/react";
 import {
   Page,
   Layout,
   LegacyCard,
   InlineGrid,
+  InlineStack,
   Text,
   Banner,
   DataTable,
   Badge,
+  Select,
+  TextField,
+  Button,
   Spinner,
   EmptyState,
   BlockStack,
@@ -17,6 +21,14 @@ import { authenticate } from "../shopify.server";
 
 const BACKEND_URL = "http://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io";
 const BACKEND_TIMEOUT_MS = 8000;
+
+const STATUS_OPTIONS = [
+  { label: "All", value: "" },
+  { label: "Confirmed", value: "confirmed" },
+  { label: "Cancelled", value: "cancelled" },
+  { label: "Pending", value: "pending" },
+  { label: "No Response", value: "no_response" },
+];
 
 async function fetchWithTimeout(url, options = {}) {
   const controller = new AbortController();
@@ -28,13 +40,32 @@ async function fetchWithTimeout(url, options = {}) {
   }
 }
 
+function buildDashboardUrl(status, from, to) {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const qs = params.toString();
+  return qs ? `/app/dashboard?${qs}` : "/app/dashboard";
+}
+
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
 
+  const url = new URL(request.url);
+  const status = url.searchParams.get("status");
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+
+  const backendParams = new URLSearchParams({ shop });
+  if (status) backendParams.set("status", status);
+  if (from) backendParams.set("from", from);
+  if (to) backendParams.set("to", to);
+
   try {
     const res = await fetchWithTimeout(
-      `${BACKEND_URL}/api/dashboard?shop=${encodeURIComponent(shop)}`,
+      `${BACKEND_URL}/api/dashboard?${backendParams.toString()}`,
     );
     if (!res.ok) {
       throw new Error(`Backend returned ${res.status}`);
@@ -69,9 +100,20 @@ export default function Dashboard() {
   const fetcher = useFetcher();
   const [dashboard, setDashboard] = useState(initial);
 
+  const [statusFilter, setStatusFilter] = useState("");
+  const [fromFilter, setFromFilter] = useState("");
+  const [toFilter, setToFilter] = useState("");
+  const [isFilterLoading, setIsFilterLoading] = useState(false);
+
+  const filtersRef = useRef({ status: "", from: "", to: "" });
+  useEffect(() => {
+    filtersRef.current = { status: statusFilter, from: fromFilter, to: toFilter };
+  }, [statusFilter, fromFilter, toFilter]);
+
   useEffect(() => {
     const interval = setInterval(() => {
-      fetcher.load("/app/dashboard");
+      const { status, from, to } = filtersRef.current;
+      fetcher.load(buildDashboardUrl(status, from, to));
     }, 30000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,6 +121,8 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!fetcher.data) return;
+
+    setIsFilterLoading(false);
 
     try {
       const next = fetcher.data;
@@ -100,6 +144,19 @@ export default function Dashboard() {
   }, [fetcher.data]);
 
   const isRefreshing = fetcher.state === "loading";
+
+  const handleApplyFilters = () => {
+    setIsFilterLoading(true);
+    fetcher.load(buildDashboardUrl(statusFilter, fromFilter, toFilter));
+  };
+
+  const handleClearFilters = () => {
+    setStatusFilter("");
+    setFromFilter("");
+    setToFilter("");
+    setIsFilterLoading(true);
+    fetcher.load("/app/dashboard");
+  };
 
   if (!dashboard) {
     return (
@@ -157,7 +214,7 @@ export default function Dashboard() {
           </Banner>
         )}
 
-        {isRefreshing && (
+        {isRefreshing && !isFilterLoading && (
           <InlineGrid columns={1}>
             <Spinner accessibilityLabel="Refreshing dashboard" size="small" />
           </InlineGrid>
@@ -202,8 +259,49 @@ export default function Dashboard() {
           </Layout.Section>
 
           <Layout.Section>
+            <LegacyCard sectioned>
+              <InlineStack gap="300" blockAlign="end" wrap>
+                <div style={{ minWidth: "160px" }}>
+                  <Select
+                    label="Status"
+                    options={STATUS_OPTIONS}
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                  />
+                </div>
+                <TextField
+                  label="From"
+                  type="date"
+                  value={fromFilter}
+                  onChange={setFromFilter}
+                  autoComplete="off"
+                />
+                <TextField
+                  label="To"
+                  type="date"
+                  value={toFilter}
+                  onChange={setToFilter}
+                  autoComplete="off"
+                />
+                <Button variant="primary" onClick={handleApplyFilters} loading={isFilterLoading}>
+                  Apply Filters
+                </Button>
+                <Button onClick={handleClearFilters} disabled={isFilterLoading}>
+                  Clear
+                </Button>
+              </InlineStack>
+            </LegacyCard>
+          </Layout.Section>
+
+          <Layout.Section>
             <LegacyCard>
-              {rows.length === 0 ? (
+              {isFilterLoading ? (
+                <BlockStack inlineAlign="center">
+                  <div style={{ padding: "40px 0" }}>
+                    <Spinner accessibilityLabel="Loading orders" size="large" />
+                  </div>
+                </BlockStack>
+              ) : rows.length === 0 ? (
                 <EmptyState
                   heading="No orders yet"
                   image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
