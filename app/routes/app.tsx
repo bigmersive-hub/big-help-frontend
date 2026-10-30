@@ -7,7 +7,7 @@ import polarisStyles from "@shopify/polaris/build/esm/styles.css?url";
 
 import { authenticate } from "../shopify.server";
 
-const BACKEND_URL = "http://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io";
+const BACKEND_URL = process.env.BACKEND_URL || "https://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io";
 const BACKEND_TIMEOUT_MS = 8000;
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}) {

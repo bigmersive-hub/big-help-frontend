@@ -16,7 +16,7 @@ import {
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 
-const BACKEND_URL = "http://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io";
+const BACKEND_URL = process.env.BACKEND_URL || "https://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io";
 const BACKEND_TIMEOUT_MS = 8000;
 
 const ACCEPTED_AUDIO_TYPES =
@@ -67,7 +67,7 @@ export const loader = async ({ request }) => {
         : `Backend returned ${voiceNoteResult.value.status}`;
   }
 
-  return { shop, settings, settingsError, voiceNoteStatus, voiceNoteError };
+  return { shop, settings, settingsError, voiceNoteStatus, voiceNoteError, backendUrl: BACKEND_URL };
 };
 
 export const action = async ({ request }) => {
@@ -171,6 +171,7 @@ export const action = async ({ request }) => {
 function VoiceNoteCard({
   slotKey,
   shop,
+  backendUrl,
   title,
   description,
   initialEnabled,
@@ -259,7 +260,7 @@ function VoiceNoteCard({
   const isDeleting = deleteFetcher.state !== "idle";
   const isToggling = toggleFetcher.state !== "idle";
 
-  const playbackUrl = `${BACKEND_URL}/api/voice-note/${slotKey}/play?shop=${encodeURIComponent(shop)}`;
+  const playbackUrl = `${backendUrl}/api/voice-note/${slotKey}/play?shop=${encodeURIComponent(shop)}`;
 
   return (
     <Card>
@@ -402,6 +403,7 @@ export default function VoiceNoteSettings() {
         <VoiceNoteCard
           slotKey="confirmation"
           shop={initial.shop}
+          backendUrl={initial.backendUrl}
           title="After Order Confirmation"
           description="Sent shortly after a customer confirms their order."
           initialEnabled={Boolean(initial.voiceNoteStatus?.confirmation?.enabled)}
@@ -418,6 +420,7 @@ export default function VoiceNoteSettings() {
         <VoiceNoteCard
           slotKey="delivery"
           shop={initial.shop}
+          backendUrl={initial.backendUrl}
           title="Before Delivery"
           description="Sent a few days after dispatch, close to when the parcel arrives - the moment customers decide whether to accept it."
           initialEnabled={Boolean(initial.voiceNoteStatus?.delivery?.enabled)}
