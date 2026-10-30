@@ -25,6 +25,8 @@ const TYPE_LABELS = {
   confirmation_reply: "Confirmation Reply",
   shipping_notification: "Shipping Update",
   abandoned_cart_reminder: "Abandoned Cart",
+  voice_note_confirmation: "Voice Note (Confirmation)",
+  voice_note_delivery: "Voice Note (Pre-Delivery)",
 };
 
 function formatTypeLabel(type) {
