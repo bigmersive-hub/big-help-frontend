@@ -19,6 +19,7 @@ import {
   CartAbandonedIcon,
   MegaphoneIcon,
   NotificationIcon,
+  MicrophoneIcon,
 } from "@shopify/polaris-icons";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
@@ -44,9 +45,10 @@ export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
 
-  const [statusResult, settingsResult] = await Promise.allSettled([
+  const [statusResult, settingsResult, voiceNoteResult] = await Promise.allSettled([
     fetchWithTimeout(`${BACKEND_URL}/api/whatsapp/status?shop=${encodeURIComponent(shop)}`),
     fetchWithTimeout(`${BACKEND_URL}/api/settings?shop=${encodeURIComponent(shop)}`),
+    fetchWithTimeout(`${BACKEND_URL}/api/voice-note?shop=${encodeURIComponent(shop)}`),
   ]);
 
   let whatsappStatus = null;
@@ -71,7 +73,12 @@ export const loader = async ({ request }) => {
         : `Backend returned ${settingsResult.value.status}`;
   }
 
-  return { shop, whatsappStatus, whatsappError, settings, settingsError };
+  let voiceNoteStatus = null;
+  if (voiceNoteResult.status === "fulfilled" && voiceNoteResult.value.ok) {
+    voiceNoteStatus = await voiceNoteResult.value.json();
+  }
+
+  return { shop, whatsappStatus, whatsappError, settings, settingsError, voiceNoteStatus };
 };
 
 export const action = async ({ request }) => {
@@ -172,6 +179,10 @@ export default function Home() {
     setToggles((prev) => ({ ...prev, [key]: value }));
   };
 
+  const voiceNotesOn =
+    Boolean(initial.voiceNoteStatus?.confirmation?.enabled) ||
+    Boolean(initial.voiceNoteStatus?.delivery?.enabled);
+
   const whatsappConnected = initial.whatsappStatus?.connected ?? false;
   const whatsappPhone = initial.whatsappStatus?.phone;
 
@@ -258,6 +269,28 @@ export default function Home() {
             onToggled={handleToggled}
             settingsUrl="/app/settings/broadcast"
           />
+
+          <Card>
+            <InlineStack align="space-between" blockAlign="center" gap="400">
+              <InlineStack gap="300" blockAlign="center">
+                <Icon source={MicrophoneIcon} tone="base" />
+                <BlockStack gap="050">
+                  <InlineStack gap="200" blockAlign="center">
+                    <Text as="span" fontWeight="bold">
+                      Voice Notes
+                    </Text>
+                    <Badge tone={voiceNotesOn ? "success" : undefined}>
+                      {voiceNotesOn ? "On" : "Off"}
+                    </Badge>
+                  </InlineStack>
+                  <Text as="p" tone="subdued">
+                    Send a personal voice message after confirmation and before delivery
+                  </Text>
+                </BlockStack>
+              </InlineStack>
+              <Button url="/app/settings/voice-notes">Settings</Button>
+            </InlineStack>
+          </Card>
 
           <Card>
             <InlineStack align="space-between" blockAlign="center" gap="400">
