@@ -11,6 +11,10 @@ automatically_update_urls_on_dev = false
 [webhooks]
 api_version = "2026-10"
 
+[[webhooks.subscriptions]]
+compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+uri = "https://jg84ww84400kskcgs8sssc48.154.38.169.116.sslip.io/webhooks/compliance"
+
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "read_orders,write_orders,read_customers"
